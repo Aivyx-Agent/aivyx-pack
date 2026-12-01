@@ -63,6 +63,13 @@ Every path stays inside its part's folder (`pa/…`, `coder/…`), and a part is
 present exactly when its product is listed. Only the listed parts' folders
 are packed.
 
+Either part may list `requires_secrets = ["registry-token"]`: the *names* of
+secrets the pack expects the user to have set (`secret set`), so the product
+can say which are missing after install. A pack never carries a value. Names
+must be valid secret names (`a-z`, `0-9`, `.`, `_`, `-`; up to 64), unique,
+and the part's `min_version` must be 2.2.0 or later (secret handles arrived
+in 2.2.0); `check` and `build` refuse a manifest that breaks any of these.
+
 `coder/settings.toml` may hold only a `[verification]` table (`command`,
 `scoped_command`, `final_checks`). Coder asks the user before running any of
 it, and runs each command without a shell: one program and its arguments,

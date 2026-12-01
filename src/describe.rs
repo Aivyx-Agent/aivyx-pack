@@ -89,6 +89,9 @@ fn describe_config(m: &ConfigPackManifest) -> String {
         }
         out.push_str(&format!("  requires: {}\n", list(&pa.requires)));
         out.push_str(&format!("  optional: {}\n", list(&pa.optional)));
+        if !pa.requires_secrets.is_empty() {
+            out.push_str(&format!("  secrets:  {}\n", list(&pa.requires_secrets)));
+        }
     }
     if let Some(coder) = &m.coder {
         out.push_str(&format!(
@@ -100,6 +103,9 @@ fn describe_config(m: &ConfigPackManifest) -> String {
             if let Some(p) = p {
                 out.push_str(&format!("  {label} {}\n", shown(p)));
             }
+        }
+        if !coder.requires_secrets.is_empty() {
+            out.push_str(&format!("  secrets:  {}\n", list(&coder.requires_secrets)));
         }
     }
     out
@@ -119,6 +125,17 @@ mod tests {
         assert!(text.contains("  requires: gmail, calendar\n"), "{text}");
         assert!(text.contains("  optional: notion\n"), "{text}");
         assert!(text.contains("  instructions: coder/AGENTS.md\n"), "{text}");
+    }
+
+    #[test]
+    fn secrets_line_only_when_declared() {
+        let plain = describe(&Manifest::parse(BM).unwrap());
+        assert!(!plain.contains("secrets:"), "{plain}");
+        let t = BM
+            .replace("0.18.0", "2.2.0")
+            .replace(r#"optional = ["notion"]"#, "optional = [\"notion\"]\nrequires_secrets = [\"registry-token\", \"b\"]");
+        let text = describe(&Manifest::parse(&t).unwrap());
+        assert!(text.contains("  secrets:  registry-token, b\n"), "{text}");
     }
 
     #[test]

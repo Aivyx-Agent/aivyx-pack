@@ -49,6 +49,10 @@ pub struct PaPart {
     /// Integrations the pack can use when connected.
     #[serde(default)]
     pub optional: Vec<String>,
+    /// Names of secrets (`aivyx-pa secret` / `aivyx-coder secret`) the pack
+    /// expects the user to have set. Names only, never values.
+    #[serde(default)]
+    pub requires_secrets: Vec<String>,
 }
 
 /// The aivyx-coder part: a layer switched on per project.
@@ -71,6 +75,10 @@ pub struct CoderPart {
     /// `coder/settings.toml`: verification commands (format 2, coder 1.0.0+).
     #[serde(default)]
     pub settings: Option<String>,
+    /// Names of secrets (`aivyx-pa secret` / `aivyx-coder secret`) the pack
+    /// expects the user to have set. Names only, never values.
+    #[serde(default)]
+    pub requires_secrets: Vec<String>,
 }
 
 /// `coder/settings.toml`: the only settings a pack may set.
@@ -147,6 +155,34 @@ fn check_version(field: &str, v: &str) -> Result<(), PackError> {
         .ok_or_else(|| bad(format!("{field} {v:?} must be x.y.z")))
 }
 
+/// First product release with secret handles.
+const SECRETS_MIN: (u64, u64, u64) = (2, 2, 0);
+
+/// `requires_secrets`: every name valid and unique, and a `min_version` that
+/// knows about secret handles. Every problem is reported, joined by `; `.
+fn check_secrets(part: &str, names: &[String], min_version: &str) -> Result<(), PackError> {
+    if names.is_empty() {
+        return Ok(());
+    }
+    let mut problems = Vec::new();
+    for (i, n) in names.iter().enumerate() {
+        if !aivyx_secrets::is_valid_name(n) {
+            problems.push(format!(
+                "{part}.requires_secrets: `{}` is not a valid secret name (a-z, 0-9, `.`, `_`, `-`; up to 64)",
+                crate::describe::shown(n)
+            ));
+        } else if names[..i].contains(n) {
+            problems.push(format!("{part}.requires_secrets: `{n}` is listed twice"));
+        }
+    }
+    if semverish(min_version).is_some_and(|v| v < SECRETS_MIN) {
+        problems.push(format!(
+            "{part}.requires_secrets needs min_version 2.2.0 or later (secret handles arrived in 2.2.0)"
+        ));
+    }
+    if problems.is_empty() { Ok(()) } else { Err(bad(problems.join("; "))) }
+}
+
 fn check_path(field: &str, path: &str, part: Product) -> Result<(), PackError> {
     let p = Path::new(path);
     // A file or folder *inside* the part's folder: at least two components.
@@ -198,6 +234,12 @@ impl ConfigPackManifest {
             {
                 return Err(bad("coder.settings needs coder.min_version 1.0.0 or later"));
             }
+        }
+        if let Some(pa) = &m.pa {
+            check_secrets("pa", &pa.requires_secrets, &pa.min_version)?;
+        }
+        if let Some(coder) = &m.coder {
+            check_secrets("coder", &coder.requires_secrets, &coder.min_version)?;
         }
         for (field, path, part, _) in m.named_paths() {
             check_path(field, path, part)?;
@@ -295,6 +337,68 @@ skills = "coder/skills"
             );
             assert!(ConfigPackManifest::parse(&text).is_err(), "{bad}");
         }
+    }
+
+    fn with_secrets(names: &str, pa_min: &str) -> String {
+        BM.replace(r#"min_version = "0.18.0""#, &format!("min_version = {pa_min:?}"))
+            .replace(
+                r#"optional = ["notion"]"#,
+                &format!("optional = [\"notion\"]\nrequires_secrets = {names}"),
+            )
+    }
+
+    #[test]
+    fn requires_secrets_parses_and_defaults_to_empty() {
+        let m = ConfigPackManifest::parse(&with_secrets(r#"["registry-token", "a.b_c"]"#, "2.2.0"))
+            .unwrap();
+        assert_eq!(m.pa.as_ref().unwrap().requires_secrets, vec!["registry-token", "a.b_c"]);
+        // An existing manifest without the field parses unchanged.
+        let old = ConfigPackManifest::parse(BM).unwrap();
+        assert!(old.pa.as_ref().unwrap().requires_secrets.is_empty());
+        assert!(old.coder.as_ref().unwrap().requires_secrets.is_empty());
+        // Empty list needs no min_version.
+        assert!(ConfigPackManifest::parse(&with_secrets("[]", "0.18.0")).is_ok());
+    }
+
+    #[test]
+    fn requires_secrets_on_the_coder_part() {
+        let t = BM.replace(
+            r#"skills = "coder/skills""#,
+            "skills = \"coder/skills\"\nrequires_secrets = [\"x-token\"]",
+        );
+        let err = ConfigPackManifest::parse(&t).unwrap_err().to_string();
+        assert!(err.contains("coder.requires_secrets needs min_version 2.2.0"), "{err}");
+        let ok = t.replace(r#"min_version = "0.5.0""#, r#"min_version = "2.2.0""#);
+        assert_eq!(
+            ConfigPackManifest::parse(&ok).unwrap().coder.unwrap().requires_secrets,
+            vec!["x-token"]
+        );
+    }
+
+    #[test]
+    fn requires_secrets_refuses_bad_names() {
+        let err = ConfigPackManifest::parse(&with_secrets(r#"["Bad", "ok", "-x"]"#, "2.2.0"))
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("`Bad` is not a valid secret name (a-z, 0-9, `.`, `_`, `-`; up to 64)"), "{err}");
+        assert!(err.contains("`-x` is not a valid secret name"), "{err}");
+        assert!(!err.contains("`ok`"), "{err}");
+    }
+
+    #[test]
+    fn requires_secrets_refuses_duplicates_and_old_min_version() {
+        let err = ConfigPackManifest::parse(&with_secrets(r#"["a-b", "a-b"]"#, "2.2.0"))
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("`a-b` is listed twice"), "{err}");
+        let err = ConfigPackManifest::parse(&with_secrets(r#"["a-b"]"#, "2.1.0"))
+            .unwrap_err()
+            .to_string();
+        assert!(
+            err.contains("requires_secrets needs min_version 2.2.0 or later (secret handles arrived in 2.2.0)"),
+            "{err}"
+        );
+        assert!(ConfigPackManifest::parse(&with_secrets(r#"["a-b"]"#, "2.10.0")).is_ok());
     }
 
     #[test]
