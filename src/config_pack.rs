@@ -165,6 +165,12 @@ fn check_secrets(part: &str, names: &[String], min_version: &str) -> Result<(), 
         return Ok(());
     }
     let mut problems = Vec::new();
+    // The version gate comes first: an old product should see it first.
+    if !semverish(min_version).is_some_and(|v| v >= SECRETS_MIN) {
+        problems.push(format!(
+            "{part}.requires_secrets needs min_version 2.2.0 or later (secret handles arrived in 2.2.0)"
+        ));
+    }
     for (i, n) in names.iter().enumerate() {
         if !aivyx_secrets::is_valid_name(n) {
             problems.push(format!(
@@ -172,13 +178,10 @@ fn check_secrets(part: &str, names: &[String], min_version: &str) -> Result<(), 
                 crate::describe::shown(n)
             ));
         } else if names[..i].contains(n) {
-            problems.push(format!("{part}.requires_secrets: `{n}` is listed twice"));
+            problems.push(format!(
+                "{part}.requires_secrets: `{n}` is listed twice (names must be unique within each part)"
+            ));
         }
-    }
-    if semverish(min_version).is_some_and(|v| v < SECRETS_MIN) {
-        problems.push(format!(
-            "{part}.requires_secrets needs min_version 2.2.0 or later (secret handles arrived in 2.2.0)"
-        ));
     }
     if problems.is_empty() { Ok(()) } else { Err(bad(problems.join("; "))) }
 }
@@ -358,6 +361,28 @@ skills = "coder/skills"
         assert!(old.coder.as_ref().unwrap().requires_secrets.is_empty());
         // Empty list needs no min_version.
         assert!(ConfigPackManifest::parse(&with_secrets("[]", "0.18.0")).is_ok());
+    }
+
+    #[test]
+    fn requires_secrets_reports_version_first_and_with_bad_names() {
+        let err = ConfigPackManifest::parse(&with_secrets(r#"["Bad"]"#, "2.1.0"))
+            .unwrap_err()
+            .to_string();
+        let (v, n) = (err.find("needs min_version"), err.find("`Bad`"));
+        assert!(v.is_some() && n.is_some() && v < n, "{err}");
+    }
+
+    #[test]
+    fn both_parts_may_declare_secrets() {
+        let t = with_secrets(r#"["a-b"]"#, "2.2.0")
+            .replace(r#"min_version = "0.5.0""#, r#"min_version = "2.2.0""#)
+            .replace(
+                r#"skills = "coder/skills""#,
+                "skills = \"coder/skills\"\nrequires_secrets = [\"a-b\", \"c\"]",
+            );
+        let m = ConfigPackManifest::parse(&t).unwrap();
+        assert_eq!(m.pa.unwrap().requires_secrets, vec!["a-b"]);
+        assert_eq!(m.coder.unwrap().requires_secrets, vec!["a-b", "c"]);
     }
 
     #[test]

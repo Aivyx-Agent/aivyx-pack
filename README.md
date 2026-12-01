@@ -66,7 +66,8 @@ are packed.
 Either part may list `requires_secrets = ["registry-token"]`: the *names* of
 secrets the pack expects the user to have set (`secret set`), so the product
 can say which are missing after install. A pack never carries a value. Names
-must be valid secret names (`a-z`, `0-9`, `.`, `_`, `-`; up to 64), unique,
+must be valid secret names (`a-z`, `0-9`, `.`, `_`, `-`; up to 64), unique
+within each part,
 and the part's `min_version` must be 2.2.0 or later (secret handles arrived
 in 2.2.0); `check` and `build` refuse a manifest that breaks any of these.
 

@@ -132,7 +132,7 @@ mod tests {
         let plain = describe(&Manifest::parse(BM).unwrap());
         assert!(!plain.contains("secrets:"), "{plain}");
         let t = BM
-            .replace("0.18.0", "2.2.0")
+            .replace(r#"min_version = "0.18.0""#, r#"min_version = "2.2.0""#)
             .replace(r#"optional = ["notion"]"#, "optional = [\"notion\"]\nrequires_secrets = [\"registry-token\", \"b\"]");
         let text = describe(&Manifest::parse(&t).unwrap());
         assert!(text.contains("  secrets:  registry-token, b\n"), "{text}");
