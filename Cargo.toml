@@ -12,7 +12,7 @@ repository = "https://github.com/Aivyx-Agent/aivyx-pack"
 
 [dependencies]
 # `is_valid_name` for `requires_secrets`.
-aivyx-secrets = { git = "https://github.com/Aivyx-Agent/aivyx-secrets", rev = "32a8852e33e0d55715f4d353a7f39dcd52112219" }
+aivyx-secrets = { git = "https://github.com/Aivyx-Agent/aivyx-secrets", rev = "5b871c32999c6d281f0bda5fae4faa684449b9df" }
 base64 = "0.22"
 ed25519-dalek = { version = "2", features = ["rand_core"] }
 flate2 = "1"
